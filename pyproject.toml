@@ -1,0 +1,11 @@
+[project]
+name = "template"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "click>=8.3.1",
+    "colorlog>=6.10.1",
+    "pyyaml>=6.0.3",
+]
