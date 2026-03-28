@@ -1,0 +1,17 @@
+{
+    "configurations": [
+        {
+            "type": "debugpy",
+            "request": "launch",
+            "name": "Launch command0",
+            "program": "${workspaceFolder}/main.py",
+            "args": [
+                "command0",
+                "-zs",
+                "."
+            ],
+            "console": "integratedTerminal",
+            "internalConsoleOptions": "neverOpen"
+        }
+    ]
+}

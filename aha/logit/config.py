@@ -99,23 +99,29 @@ def handle_exception(exc_type, exc_value, exc_traceback):
 def handle_thread_exception(args):
     logging.critical(f"Unhandled Exception in Thread: {args.exc_type}", exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
 
-__default_logpath = "logs/template.log"
-__default_yamlpath = "template.yaml"
+__default_yamlpath = "aha.yaml"
+__default_logpath = "logs/aha.log"
+__default_max_bytes = 10485760
+__default_backup_count_in_size = 360
+__default_at_time = 2
+__default_backup_count_in_time = 180
 
-def setup_sync_logging(
-        logpath=os.path.join(os.path.abspath(os.path.curdir), __default_logpath),
-        yamlpath=os.path.join(os.path.abspath(os.path.curdir), __default_yamlpath)):
-    setCommonLogging(logpath)
+def setup_sync_logging_from_yaml(yamlpath=os.path.join(os.path.abspath(os.path.curdir), __default_yamlpath)):
+    config = read_yaml(yamlpath)
+    return setup_sync_logging(config)
 
-    # 1. Configure common formats
-    log_file_format, log_console_format, log_basic_format, date_format = getFormats()
+def setup_sync_logging(config):
+    set_unhandled_exception_logging()
+
+    # Configure common formats
+    log_file_format, log_console_format, log_basic_format, date_format = get_formats()
 
     # handlers
-    console_handler = getConsoleHandler(log_console_format, date_format)
-    file_handler = getFileHandler(log_file_format, date_format, logpath)
-    mail_handler = getEmailHandler(log_file_format, date_format, yamlpath)
+    console_handler = get_console_handler(log_console_format, date_format)
+    file_handler = get_file_handler(log_file_format, date_format, config)
+    mail_handler = get_email_handler(log_file_format, date_format, config)
 
-    # 2. Configure root logger level
+    # Configure root logger level
     root_logger = logging.getLogger()
     root_logger.setLevel(logging.DEBUG)
     
@@ -130,53 +136,55 @@ def setup_sync_logging(
 
     return root_logger
 
-def setup_async_logging(
-        logpath=os.path.join(os.path.abspath(os.path.curdir), __default_logpath),
-        yamlpath=os.path.join(os.path.abspath(os.path.curdir), __default_yamlpath)):
-    setCommonLogging(logpath)
+def setup_async_logging_from_yaml(yamlpath=os.path.join(os.path.abspath(os.path.curdir), __default_yamlpath)):
+    config = read_yaml(yamlpath)
+    return setup_async_logging(config)
 
-    # 1. Create a queue for log messages (core of async logging)
+def setup_async_logging(config):
+    set_unhandled_exception_logging()
+
+    # Create a queue for log messages (core of async logging)
     log_queue = queue.Queue(-1)
 
-    # 2. Configure common formats
-    log_file_format, log_console_format, log_basic_format, date_format = getFormats()
+    # Configure common formats
+    log_file_format, log_console_format, log_basic_format, date_format = get_formats()
 
     # handlers
-    console_handler = getConsoleHandler(log_console_format, date_format)
-    file_handler = getFileHandler(log_file_format, date_format, logpath)
-    mail_handler = getEmailHandler(log_file_format, date_format, yamlpath)
+    console_handler = get_console_handler(log_console_format, date_format)
+    file_handler = get_file_handler(log_file_format, date_format, config)
+    mail_handler = get_email_handler(log_file_format, date_format, config)
 
-    # 3. Configure a QueueListener that will read log records from the queue and dispatch them to the handlers.
+    # Configure a QueueListener that will read log records from the queue and dispatch them to the handlers.
     # This listener will read log records from the queue and dispatch them to the handlers.
     listener = logging.handlers.QueueListener(
         log_queue, console_handler, file_handler, mail_handler, respect_handler_level=True
     )
     listener.start()
 
-    # 4. Configure root logger level (the interface for users to call)
+    # Configure root logger level (the interface for users to call)
     root_logger = logging.getLogger()
     root_logger.setLevel(logging.DEBUG)
     
+    # Remove existing handlers to prevent duplicate logs if setup_async_logging is called multiple times
+    if root_logger.hasHandlers():
+        root_logger.handlers.clear()
+
     # Important: Only QueueHandler is registered with the root logger.
     queue_handler = logging.handlers.QueueHandler(log_queue)
     root_logger.addHandler(queue_handler)
 
-    # 5. Register a shutdown hook to ensure the listener is stopped gracefully when the program exits.
+    # Register a shutdown hook to ensure the listener is stopped gracefully when the program exits.
     atexit.register(listener.stop)
 
     return root_logger
 
-def setCommonLogging(logpath=os.path.join(os.path.abspath(os.path.curdir), __default_logpath)):
-    # Check if the directory for the log file exists, and create it if it doesn't.
-    if os.path.exists(os.path.dirname(logpath)) == False:
-        os.makedirs(os.path.dirname(logpath))
-
+def set_unhandled_exception_logging():
     # Register a global exception handler to catch unhandled exceptions in the main thread and log them as critical errors.
     sys.excepthook = handle_exception
     # Register a global exception handler to catch unhandled exceptions in threads and log them as critical errors.
     threading.excepthook = handle_thread_exception
 
-def getFormats():
+def get_formats():
     # %(pathname)s              Full path to the .py file.
     # %(filename)s              Filename including extension.
     # %(module)s                Module name (no extension).
@@ -186,14 +194,14 @@ def getFormats():
     # %(threadName)s            Thread name (default: MainThread).
     # %(process)d               Process ID (numeric).
     # %(relativeCreated)d       Time in milliseconds when the Logger was created.
-    log_file_format = "[%(asctime)s] [%(levelname)s] [%(threadName)s] [%(name)s.%(funcName)s:%(lineno)d] - %(message)s"
     log_console_format = "[%(asctime)s] [%(levelname)s] [%(name)s:%(lineno)d] - %(message)s"
+    log_file_format = "[%(asctime)s] [%(levelname)s] [%(threadName)s] [%(name)s.%(funcName)s:%(lineno)d] - %(message)s"
     log_basic_format = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
     date_format = "%Y-%m-%d %H:%M:%S"
 
     return log_file_format, log_console_format, log_basic_format, date_format
 
-def getConsoleHandler(log_console_format, date_format):
+def get_console_handler(log_console_format, date_format):
     console_formatter = PreciseConsoleFormatter(
         "%(log_color)s" + log_console_format,
         datefmt=date_format,
@@ -210,45 +218,72 @@ def getConsoleHandler(log_console_format, date_format):
 
     return console_handler
 
-def getFileHandler(log_file_format, date_format, logpath):
+def get_file_handler(log_file_format, date_format, config):
+    # Set default values for file logging configuration, and override them with values from the YAML config if they exist.
+    logging_section = config.get('logging') or {}
+    file_section = logging_section.get('file') or {}
+    logpath = file_section.get('path') or os.path.abspath(__default_logpath)
+    max_bytes = file_section.get('max_bytes') or __default_max_bytes
+    backup_count_in_size = file_section.get('backup_count_in_size') or __default_backup_count_in_size
+    at_time = file_section.get('at_time') or __default_at_time
+    backup_count_in_time = file_section.get('backup_count_in_time') or __default_backup_count_in_time
+
+    # Check if the directory for the log file exists, and create it if it doesn't.
+    if os.path.exists(os.path.dirname(logpath)) == False:
+        os.makedirs(os.path.dirname(logpath))
+
     file_formatter = PreciseFileFormatter(log_file_format, datefmt=date_format)
     # file_handler = logging.handlers.RotatingFileHandler(
-    #     filename=filepath,
-    #     maxBytes=10485760,          # 10MB (10 * 1024 * 1024 bytes)
-    #     backupCount=9,              # Backup files to keep (e.g., app.log.1, app.log.2, ..., app.log.9)
+    #     filename=logpath,
+    #     maxBytes=max_bytes,
+    #     backupCount=backup_count_in_size,
     #     encoding="utf-8"
     # )
 
     # TimeRotatingFileHandler renames the log file at specified time intervals (e.g., daily) and can keep a specified number of backup files.
     file_handler = logging.handlers.TimedRotatingFileHandler(
         filename=logpath,
-        when="D",                   # 'D' stands for daily rotation
-        interval=1,                 # Rotation interval (1 day)
-        atTime=time(2, 0, 0),       # Execution at 2:00 AM
-        backupCount=180,
+        when="D",                       # 'D' stands for daily rotation
+        interval=1,                     # Rotation interval (1 day)
+        atTime=time(at_time, 0, 0),     # Execution at at_time
+        backupCount=backup_count_in_time,
         encoding="utf-8"
     )
     file_handler.setFormatter(file_formatter)
 
     return file_handler
 
-def getEmailHandler(log_file_format, date_format, yamlpath):
+def get_email_handler(log_file_format, date_format, config):
+    try:
+        # If the configuration is missing or incomplete, it will raise a KeyError, which we catch to return a NullHandler.
+        email_config = config['logging']['email']
 
+        # # Use .get() to safely access nested configuration values with default handling
+        # email_config = config.get('logging', {}).get('email')
+
+        # # Check for the presence of required email configuration (entry barrier)
+        # if not email_config:
+        #     return logging.NullHandler()
+
+        # SMTP handler for sending critical emails
+        mail_handler = HTMLSMTPHandler(
+            mailhost=tuple(email_config['mailhost']),
+            fromaddr=email_config['fromaddr'],
+            toaddrs=email_config['toaddrs'],
+            subject="[System Critical] Alert",
+            credentials=tuple(email_config['credentials']),
+            secure=()
+        )    
+        mail_handler.setLevel(logging.CRITICAL)
+        mail_formatter = PreciseFileFormatter(log_file_format, datefmt=date_format)
+        mail_handler.setFormatter(mail_formatter)
+
+        return mail_handler
+    except (KeyError, TypeError, ValueError) as e:
+        # If email configuration is missing, return a null handler
+        return logging.NullHandler()
+
+def read_yaml(yamlpath):
     with open(yamlpath, 'r', encoding='utf-8') as f:
-        yamlfile = yaml.full_load(f)
-
-    # SMTP handler for sending critical emails
-    email_config = yamlfile['logging']['email']
-    mail_handler = HTMLSMTPHandler(
-        mailhost=tuple(email_config['mailhost']),
-        fromaddr=email_config['fromaddr'],
-        toaddrs=email_config['toaddrs'],
-        subject="[System Critical] Alert",
-        credentials=tuple(email_config['credentials']),
-        secure=()
-    )    
-    mail_handler.setLevel(logging.CRITICAL)
-    mail_formatter = PreciseFileFormatter(log_file_format, datefmt=date_format)
-    mail_handler.setFormatter(mail_formatter)
-
-    return mail_handler
+        content = yaml.full_load(f)
+    return content

@@ -1,4 +1,10 @@
 logging:
+  file:
+    path: logs/aha.log
+    max_bytes: 10485760
+    backup_count_in_size: 360
+    at_time: 2
+    backup_count_in_time: 180
   email:
     mailhost:
       - smtp.gmail.com

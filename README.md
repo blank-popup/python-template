@@ -23,6 +23,8 @@ It use click libarary to configure inputting parameters.
 
 It use pyyaml library to read .yaml file and set variables.
 
-## Measure execution time
+## Profile
+
+### Measure execution time
 
 It measure execution time of function like tic and toc of MATLAB
